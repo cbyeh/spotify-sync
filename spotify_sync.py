@@ -662,10 +662,16 @@ def sync_recent_last_played(sp: Spotify, name: str, dest_id: str, dry_run: bool,
     existing = sp.playlist_uris(dest_id)
     # recent plays, oldest -> newest, each song at its latest play
     recent = list(reversed(list(dict.fromkeys(sp.recently_played(only_from_id)))))
-    # Find how much of that order already sits at the end of the playlist: the longest k with
-    # existing[-k:] == recent[:k]. Everything after it must be (re)appended in order.
+    # Keep as many recent songs in place as possible: the largest k such that, once the songs in
+    # recent[k:] are taken out of the playlist, it ends with recent[:k]. Only recent[k:] is then
+    # (re)appended, in order. (Taking them out first matters: replaying one song from 40 plays ago
+    # must move just that song, not every song played since.)
     k = len(recent)
-    while k and existing[-k:] != recent[:k]:
+    while k:
+        moving = set(recent[k:])
+        rest = [u for u in existing if u not in moving]
+        if rest[-k:] == recent[:k]:
+            break
         k -= 1
     to_append = recent[k:]
     if not to_append:

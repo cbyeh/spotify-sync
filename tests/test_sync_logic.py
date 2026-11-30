@@ -69,6 +69,10 @@ r=FL([5,3,5],[3,5]); r.recent=T(5,3,5); s.run_job(r,{**LP,"mode":"last-played"},
 r=FL([4,3,4,1],[1,2]); r.recent=T(4,3,4,1); s.run_job(r,LP,False); assert r.pl==T(2,1,3,4), r.pl
 # plays falling out of the 50-play window don't cause churn
 r=FL([9,8],[1,7,8]); r.recent=T(9,8); s.run_job(r,LP,False); assert r.pl==T(1,7,8,9) and r.removed==[]
+# replaying one song from deep in the window moves only that song, not everything played since
+r=FL([3,9,8,7,6,5,4,3,2,1],[0,1,2,3,4,5,6,7,8,9]); r.recent=T(3,9,8,7,6,5,4,3,2,1)
+s.run_job(r,LP,False); assert r.removed==T(3) and r.added==T(3), (r.removed, r.added)
+assert r.pl==T(0,1,2,4,5,6,7,8,9,3), r.pl
 # dry run
 r=FL([2],[1,2,3]); r.recent=T(2); s.run_job(r,LP,True); assert r.pl==T(1,2,3) and r.added==[]
 print("last_played ok")
