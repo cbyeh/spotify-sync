@@ -73,6 +73,10 @@ r=FL([9,8],[1,7,8]); r.recent=T(9,8); s.run_job(r,LP,False); assert r.pl==T(1,7,
 r=FL([3,9,8,7,6,5,4,3,2,1],[0,1,2,3,4,5,6,7,8,9]); r.recent=T(3,9,8,7,6,5,4,3,2,1)
 s.run_job(r,LP,False); assert r.removed==T(3) and r.added==T(3), (r.removed, r.added)
 assert r.pl==T(0,1,2,4,5,6,7,8,9,3), r.pl
+# a play Spotify reports late (older time, so it lands mid-list) is added at the end without
+# moving the songs played after it
+r=FL([5,4,9,3,2],[0,1,2,3,4,5]); r.recent=T(5,4,9,3,2)
+s.run_job(r,LP,False); assert r.removed==[] and r.added==T(9), (r.removed, r.added)
 # dry run
 r=FL([2],[1,2,3]); r.recent=T(2); s.run_job(r,LP,True); assert r.pl==T(1,2,3) and r.added==[]
 print("last_played ok")
@@ -80,3 +84,18 @@ for bad in [{"mode":"nope"},{"mode":"archive","keep":5},{"mode":"last_played","k
     try: s.run_job(FR([1],[]),{"from":"recent","to":D,**bad},False); assert False
     except ValueError: pass
 print("mode ok")
+
+# an only_from job with no matching plays is skipped on later runs (no destination read every run)
+class FM:
+    reads = 0
+    def recently_played_items(s): return [{"played_at": "2026-12-01T00:00:00Z", "context": {"uri": "spotify:playlist:other"}}]
+    def recently_played(s, only_from=None): return []
+    def playlist_uris(s, pid): FM.reads += 1; return []
+class St(dict):
+    def set(s, k, v): s[k] = v
+job = {"from": "recent", "only_from": "37i9dQZEVXcFznARRTnOdi", "to": D, "mode": "archive"}
+st, fm = St(), FM()
+s.run_job(fm, job, False, st); first = FM.reads
+s.run_job(fm, job, False, st); s.run_job(fm, job, False, st)
+assert FM.reads == first, (first, FM.reads)
+print("only_from skip ok")

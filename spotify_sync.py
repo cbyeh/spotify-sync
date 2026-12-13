@@ -662,22 +662,26 @@ def sync_recent_last_played(sp: Spotify, name: str, dest_id: str, dry_run: bool,
     existing = sp.playlist_uris(dest_id)
     # recent plays, oldest -> newest, each song at its latest play
     recent = list(reversed(list(dict.fromkeys(sp.recently_played(only_from_id)))))
-    # Keep as many recent songs in place as possible: the largest k such that, once the songs in
-    # recent[k:] are taken out of the playlist, it ends with recent[:k]. Only recent[k:] is then
-    # (re)appended, in order. (Taking them out first matters: replaying one song from 40 plays ago
-    # must move just that song, not every song played since.)
-    k = len(recent)
+    present = set(existing)
+    # Songs not in the playlist yet are simply added at the end. Among the songs already there,
+    # keep as many in place as possible: the largest k such that, once old[k:] is taken out of the
+    # playlist, it ends with old[:k]; only old[k:] moves. (Taking them out first matters: replaying
+    # one song from 40 plays ago must move just that song. Leaving new songs out of the match
+    # matters too: Spotify sometimes reports a play late, with an older time, and that song must
+    # not drag every song played after it to the end.)
+    old = [u for u in recent if u in present]
+    k = len(old)
     while k:
-        moving = set(recent[k:])
+        moving = set(old[k:])
         rest = [u for u in existing if u not in moving]
-        if rest[-k:] == recent[:k]:
+        if rest[-k:] == old[:k]:
             break
         k -= 1
-    to_append = recent[k:]
+    moving = set(old[k:])
+    to_append = [u for u in recent if u in moving or u not in present]
     if not to_append:
         print(f"[{name}] already up to date ({len(existing)} tracks).")
         return 0
-    present = set(existing)
     to_move = [u for u in to_append if u in present]
     verb = "Would add" if dry_run else "Adding"
     print(f"[{name}] {verb} {len(to_append) - len(to_move)} new, moving {len(to_move)} replayed "
@@ -713,7 +717,9 @@ def change_marker(sp: Spotify, job: dict) -> str | None:
         ctx = only_from(job)
         if ctx:
             items = [i for i in items if (i.get("context") or {}).get("uri") == f"spotify:playlist:{ctx}"]
-        return items[0].get("played_at") if items else None
+        # No matching plays is a known state too (nothing to add), not "unknown": returning None
+        # here made an only_from job read its destination on every run.
+        return items[0].get("played_at") if items else "no-plays"
     return sp.playlist_snapshot(parse_playlist_id(source))
 
 
