@@ -99,3 +99,32 @@ s.run_job(fm, job, False, st); first = FM.reads
 s.run_job(fm, job, False, st); s.run_job(fm, job, False, st)
 assert FM.reads == first, (first, FM.reads)
 print("only_from skip ok")
+
+# newest_first: the playlist is newest -> oldest; new and replayed songs go to the top
+class FN(FL):
+    def add_to_playlist(s, pid, uris, position=None):
+        s.added += uris
+        s.pl = s.pl + uris if position is None else s.pl[:position] + uris + s.pl[position:]
+NF={**LP,"newest_first":True}
+# playlist top = 9 (newest) ... ; recent newest-first: 7 (new), 2 (replayed)
+r=FN([7,2,9,8],[9,8,3,2,1]); r.recent=T(7,2,9,8)
+s.run_job(r,NF,False); assert r.pl==T(7,2,9,8,3,1), r.pl; assert r.removed==T(2), r.removed
+r.added=[]; r.removed=[]; assert s.run_job(r,NF,False)==0 and r.added==[] and r.removed==[]
+# replaying one song from deep in the window moves only that song
+r=FN([3,9,8,7,6,5,4,3,2,1],[9,8,7,6,5,4,3,2,1,0]); r.recent=T(3,9,8,7,6,5,4,3,2,1)
+s.run_job(r,NF,False); assert r.removed==T(3) and r.pl==T(3,9,8,7,6,5,4,2,1,0), r.pl
+# a late-reported play goes to the top without moving the others
+r=FN([5,4,9,3,2],[5,4,3,2,1,0]); r.recent=T(5,4,9,3,2)
+s.run_job(r,NF,False); assert r.removed==[] and r.pl==T(9,5,4,3,2,1,0), r.pl
+print("newest_first ok")
+
+# reversing a playlist in place with single-item moves (keeps Date added)
+class FR2:
+    def __init__(s, pl): s.pl, s.moves = list(pl), 0
+    def playlist_uris(s, pid): return list(s.pl)
+    def pages(s, url): yield [{"track": {"type": "track", "uri": u}} for u in s.pl]
+    def playlist_snapshot(s, pid): return "x"
+    def move_in_playlist(s, pid, i, to): s.moves += 1; s.pl.insert(to, s.pl.pop(i))
+r=FR2(T(1,2,3,4,5)); assert s.reverse_playlist(r,"d",False)==4 and r.pl==T(5,4,3,2,1) and r.moves==4, r.pl
+r=FR2(T(1,2)); s.reverse_playlist(r,"d",True); assert r.pl==T(1,2) and r.moves==0
+print("reverse ok")

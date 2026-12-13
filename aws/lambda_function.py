@@ -218,6 +218,7 @@ def handler(event, context):
     full = bool(event.get("full", False))
     playback = bool(event.get("playback", False))
     final = bool(event.get("final", False))
+    reverse = str(event.get("reverse") or "")
 
     # Paused after QUOTA_EXCEEDED: don't contact Spotify at all until the reset.
     try:
@@ -246,6 +247,9 @@ def handler(event, context):
         def run():
             _session.calls = Counter()
             try:
+                if reverse:   # one-time: {"reverse": "<playlist id>"} (see newest_first in config.toml)
+                    spotify_sync.reverse_playlist(_session, spotify_sync.parse_playlist_id(reverse), dry_run)
+                    return []
                 return spotify_sync.run_all(_config_path(), dry_run, state=SsmState(), full=full, sp=_session,
                                             playback=playback, final=final, notify=_notify)
             finally:
@@ -267,7 +271,7 @@ def handler(event, context):
             if CACHE_BUCKET:
                 _session.store = S3PlaylistCache(CACHE_BUCKET)
             errors = run()
-        if HISTORY_BUCKET and not dry_run:
+        if HISTORY_BUCKET and not dry_run and not reverse:
             _log_plays(_session)
     finally:
         _release_lock()

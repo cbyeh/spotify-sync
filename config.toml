@@ -13,6 +13,9 @@
 #   mode = "rolling"   (recent) playlist of your last `keep` distinct tracks, newest first (default keep = 100)
 #   mode = "archive"   (recent) every distinct track you play, added once and kept forever
 #   mode = "last_played"  (recent) every track you play, kept forever, ordered by last play (replays move to the end)
+#   newest_first = true   (last_played) newest at the top instead of the bottom. Switching an existing
+#                         playlist: deploy with schedules off, then invoke the sync once with
+#                         {"reverse": "<playlist ID>"} to flip it in place (keeps Date added; 1 request per track)
 #   only_from = "<playlist link/ID>"   (recent) only plays whose source was that playlist, e.g. Discover Weekly
 #   via = "playback"   read a playlist the API won't give us (Discover Weekly) by briefly playing it,
 #                      muted, on an idle Spotify desktop app; weekly; restores your player afterwards
@@ -29,13 +32,15 @@ to   = "1k6vxCv3Z389o9QK2qaxD7"   # Liked songs backUP
 backfill = false
 check_every = 30     # a backup can lag a little; recent plays stay on the 5-minute schedule
 
-# Every song you finish, kept forever, ordered by when you last played it (replays move to the end).
+# Every song you finish, kept forever, newest at the top, ordered by when you last played it
+# (a replayed song moves back to the top).
 # (The old rolling last-100 playlist, 5PDaSAK5sFZWzN6yPz5bXN, is no longer synced: Spotify's Recents covers it.)
 [[sync]]
 name = "Recently played"
 from = "recent"
 to   = "6JqJYMSccCzSFTB0XMFGXZ"   # Recently Played
 mode = "last_played"
+newest_first = true
 
 # Every Discover Weekly song you listen to (to the end) goes into All Weeklies.
 # Spotify won't let personal apps read Discover Weekly itself, but your listening history

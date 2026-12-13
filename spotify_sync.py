@@ -328,14 +328,29 @@ class Spotify:
         return [u for u in map(track_uri, items) if u]
 
     # -- writes
-    def add_to_playlist(self, playlist_id: str, uris: list[str]) -> None:
+    def add_to_playlist(self, playlist_id: str, uris: list[str], position: int | None = None) -> None:
+        """Append, or with `position` insert the tracks there in the given order (0 = the top)."""
         cache = getattr(self, "_playlists", {})
         known = cache.get(playlist_id, (None, [], 0.0))[1]
         snapshot = None
         for i in range(0, len(uris), 100):
-            snapshot = self.request("POST", f"/playlists/{playlist_id}/items",
-                                    {"uris": uris[i:i + 100]}).get("snapshot_id")
-        self._remember(playlist_id, snapshot if playlist_id in cache else None, known + uris)
+            body = {"uris": uris[i:i + 100]}
+            if position is not None:
+                body["position"] = position + i
+            snapshot = self.request("POST", f"/playlists/{playlist_id}/items", body).get("snapshot_id")
+        merged = known + uris if position is None else known[:position] + uris + known[position:]
+        self._remember(playlist_id, snapshot if playlist_id in cache else None, merged)
+
+    def move_in_playlist(self, playlist_id: str, index: int, to: int) -> None:
+        """Move one item without changing its "Date added" (Spotify's reorder)."""
+        cache = getattr(self, "_playlists", {})
+        known = list(cache.get(playlist_id, (None, [], 0.0))[1])
+        snapshot = self.request("PUT", f"/playlists/{playlist_id}/items",
+                                {"range_start": index, "insert_before": to}).get("snapshot_id")
+        if known and index < len(known):
+            item = known.pop(index)
+            known.insert(to if to < index else to - 1, item)
+        self._remember(playlist_id, snapshot if playlist_id in cache else None, known)
 
     def remove_from_playlist(self, playlist_id: str, uris: list[str]) -> None:
         """Remove every occurrence of these tracks."""
@@ -655,11 +670,12 @@ def sync_recent_rolling(sp: Spotify, name: str, dest_id: str, keep: int, dry_run
 
 
 def sync_recent_last_played(sp: Spotify, name: str, dest_id: str, dry_run: bool,
-                            only_from_id: str | None = None) -> int:
-    """Every song you play, ever, ordered by when you last played it (most recent at the bottom).
-    A replayed song is removed and added again at the end, so Spotify's "Date added" is its
-    last play. Nothing is ever dropped, and a song never appears twice."""
-    existing = sp.playlist_uris(dest_id)
+                            only_from_id: str | None = None, newest_first: bool = False) -> int:
+    """Every song you play, ever, ordered by when you last played it (most recent at the bottom,
+    or at the top with `newest_first`). A replayed song is removed and added again, so Spotify's
+    "Date added" is its last play. Nothing is ever dropped, and a song never appears twice."""
+    listed = sp.playlist_uris(dest_id)
+    existing = list(reversed(listed)) if newest_first else listed   # oldest -> newest either way
     # recent plays, oldest -> newest, each song at its latest play
     recent = list(reversed(list(dict.fromkeys(sp.recently_played(only_from_id)))))
     present = set(existing)
@@ -689,8 +705,34 @@ def sync_recent_last_played(sp: Spotify, name: str, dest_id: str, dry_run: bool,
     if not dry_run:
         if to_move:
             sp.remove_from_playlist(dest_id, to_move)
-        sp.add_to_playlist(dest_id, to_append)
+        if newest_first:
+            sp.add_to_playlist(dest_id, list(reversed(to_append)), position=0)
+        else:
+            sp.add_to_playlist(dest_id, to_append)
     return len(to_append)
+
+
+def reverse_playlist(sp: Spotify, playlist_id: str, dry_run: bool) -> int:
+    """Reverse a playlist's order in place, keeping every track's "Date added" (one reorder
+    request per track). Used once when switching a last_played job to newest_first."""
+    uris = sp.playlist_uris(playlist_id)
+    n = len(uris)
+    print(f"{'Would reverse' if dry_run else 'Reversing'} {n} tracks ({max(n - 1, 0)} moves).")
+    if dry_run:
+        return 0
+    for i in range(1, n):          # move each next item to the top: [a b c] -> [b a c] -> [c b a]
+        sp.move_in_playlist(playlist_id, i, 0)
+        if i % 50 == 0:
+            print(f"  moved {i} of {n - 1}")
+    # check against Spotify itself, not the cache (a few requests)
+    after = [u for page in sp.pages(f"/playlists/{playlist_id}/items?limit=100&additional_types=track")
+             for u in map(track_uri, page) if u]
+    if hasattr(sp, "_remember"):
+        sp._remember(playlist_id, sp.playlist_snapshot(playlist_id), after, full_read=True)
+    if after != list(reversed(uris)):
+        raise SpotifyError("playlist order after reversing doesn't match; check it in Spotify")
+    print("Reversed.")
+    return n - 1
 
 
 def only_from(job: dict) -> str | None:
@@ -837,7 +879,8 @@ def sync_job(sp: Spotify, job: dict, dry_run: bool) -> int:
         if mode == "last_played":
             if "keep" in job:
                 raise ValueError('`keep` only applies to mode = "rolling"')
-            return sync_recent_last_played(sp, name, dest_id, dry_run, only_from(job))
+            return sync_recent_last_played(sp, name, dest_id, dry_run, only_from(job),
+                                           newest_first=bool(job.get("newest_first", False)))
         if mode == "rolling":
             keep = int(job.get("keep", 100))
             if not 1 <= keep <= 10000:
